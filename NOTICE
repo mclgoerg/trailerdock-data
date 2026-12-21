@@ -1,0 +1,11 @@
+trailerdock-data: third-party sources
+
+- Wikidata (https://www.wikidata.org): identifier statements, CC0 1.0. Wikidata contributors dedicated them to the
+  public domain.
+- Wikidata-Fetcher (https://github.com/0xConstant1/Wikidata-Fetcher): TVDB / TVmaze / TMDB id CSVs, Unlicense (public
+  domain).
+- QLever (https://qlever.cs.uni-freiburg.de, University of Freiburg) and the Wikimedia Foundation (query-next.wikidata.org,
+  qlever.dev): SPARQL query services used to read Wikidata. Thank you for running them.
+
+No JustWatch data, no data from TMDB's own API and no other non-CC0 data is included. TMDB ids appear only as Wikidata
+statements (P4947, P4983) or in the Wikidata-Fetcher CSVs.

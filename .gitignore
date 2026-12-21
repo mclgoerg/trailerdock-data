@@ -1,0 +1,4 @@
+dist/
+prev/
+.cache/
+node_modules/

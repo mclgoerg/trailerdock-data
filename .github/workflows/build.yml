@@ -1,0 +1,71 @@
+name: build
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Per-property results of an earlier attempt (max 12 h old) let a throttled build resume.
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: idmap-cache-${{ github.run_id }}
+          restore-keys: idmap-cache-
+
+      - name: Fetch previous release
+        run: |
+          mkdir -p prev
+          gh release download latest --repo "$GITHUB_REPOSITORY" --dir prev --pattern 'idmap.tsv.gz' --pattern 'manifest.json' || echo "no previous release"
+
+      - name: Build
+        run: node scripts/build-idmap.mjs --out dist --prev prev --cache .cache
+
+      - name: Publish
+        run: |
+          day=$(date -u +%F)
+          tag="idmap-$day"
+          notes="Id map built $(jq -r .built_at dist/manifest.json): $(jq -r .rows dist/manifest.json) rows. Partial: $(jq -r .partial dist/manifest.json). Data CC0-1.0, see NOTICE."
+          # Rolling release: stable download URL, keeps the "latest" flag.
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist/idmap.tsv.gz dist/manifest.json dist/diff.json --clobber
+            gh release edit latest --notes "$notes" --latest
+          else
+            gh release create latest dist/idmap.tsv.gz dist/manifest.json dist/diff.json \
+              --title "Latest id map" --notes "$notes" --latest
+          fi
+          # Dated release, kept for 14 days (re-runs on the same day replace the assets).
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/idmap.tsv.gz dist/manifest.json dist/diff.json --clobber
+          else
+            gh release create "$tag" dist/idmap.tsv.gz dist/manifest.json dist/diff.json \
+              --title "Id map $day" --notes "$notes" --latest=false
+          fi
+
+      - name: Prune old dated releases
+        run: |
+          cutoff=$(date -u -d '14 days ago' +%F)
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -E '^idmap-[0-9]{4}-[0-9]{2}-[0-9]{2}$' | while read -r tag; do
+            if [[ "${tag#idmap-}" < "$cutoff" ]]; then
+              gh release delete "$tag" --cleanup-tag --yes
+            fi
+          done
