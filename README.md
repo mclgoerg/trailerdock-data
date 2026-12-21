@@ -44,6 +44,9 @@ Built daily at about 02:17 UTC by GitHub Actions; the rolling release `latest` i
 the total below 90 %. If a source property cannot be fetched, the build still publishes with that column carried over
 from the previous release and `manifest.json` says so (`partial: true`, `carried_over_columns`).
 
+GitHub stops scheduled workflows of a public repository after 60 days without a commit. The build therefore adds an empty
+"Keepalive" commit when the last commit is older than 30 days; those commits carry no data.
+
 ## Build it yourself
 
 ```
