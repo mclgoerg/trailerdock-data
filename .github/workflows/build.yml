@@ -61,10 +61,10 @@ jobs:
           # Rolling release: stable download URL, keeps the "latest" flag.
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest dist/idmap.tsv.gz dist/manifest.json dist/diff.json --clobber
-            gh release edit latest --notes "$notes" --latest
+            gh release edit latest --title "Latest id map (built $day)" --notes "$notes" --latest
           else
             gh release create latest dist/idmap.tsv.gz dist/manifest.json dist/diff.json \
-              --title "Latest id map" --notes "$notes" --latest
+              --title "Latest id map (built $day)" --notes "$notes" --latest
           fi
           # Dated release, kept for 14 days (re-runs on the same day replace the assets).
           if gh release view "$tag" >/dev/null 2>&1; then

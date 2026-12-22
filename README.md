@@ -40,7 +40,7 @@ Only best-rank Wikidata values are used and every id is checked against a patter
 
 ## Cadence and safety
 
-Built daily at about 02:17 UTC by GitHub Actions; the rolling release `latest` is the stable URL, dated releases
+Built daily by GitHub Actions (scheduled for 02:17 UTC; GitHub may start it hours late). The rolling release `latest` is the stable URL: its files and its title ("built YYYY-MM-DD") are replaced every day, but GitHub keeps showing the date the release was first created, so check the title or `built_at` in `manifest.json`. Dated releases
 (`idmap-YYYY-MM-DD`) are kept for 14 days. A build is refused when a column falls below 80 % of the previous release or
 the total below 90 %. If a source property cannot be fetched, the build still publishes with that column carried over
 from the previous release and `manifest.json` says so (`partial: true`, `carried_over_columns`).
