@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Builds the TrailerDock id map: IMDb id -> Apple TV, AlloCiné, MUBI, iTunes, ComingSoon.it, Filmweb, TMDB, TVDB, TVmaze.
+ * Builds the TrailerDock id map: IMDb id -> Apple TV, AlloCiné, MUBI, iTunes, ComingSoon.it, Filmweb, TMDB, TVDB, TVmaze,
+ * plus the title's original language (Wikidata P364, as an ISO 639-1 code).
  * Sources: Wikidata (CC0, via QLever-backed SPARQL endpoints) and the Wikidata-Fetcher CSVs (Unlicense).
  *
  * Usage: node scripts/build-idmap.mjs [--out dist] [--prev prev] [--cache .cache]
@@ -30,14 +31,17 @@ const ATTRIBUTION =
 
 const COLUMNS = [
   'apple_movie', 'apple_show', 'allocine', 'allocine_series', 'mubi', 'itunes', 'comingsoon',
-  'comingsoon_series', 'filmweb', 'tmdb_movie', 'tmdb_tv', 'tvdb', 'tvmaze',
+  'comingsoon_series', 'filmweb', 'tmdb_movie', 'tmdb_tv', 'tvdb', 'tvmaze', 'original_language',
 ];
+/** Attributes of a title, not ids: they never create a row of their own and hold one value at most (the first, sorted). */
+const ATTRIBUTE_COLUMNS = new Set(['original_language']);
 const HEADER = ['imdb', 'type', ...COLUMNS];
 const NUMERIC = /^\d+$/;
 const APPLE = /^umc\.cmc\.[a-z0-9]+$/i;
 /** Loose on purpose: a wrong pattern would silently drop every row of a column. */
 const TOKEN = /^[\w.-]{1,60}$/;
 const IMDB = /^tt\d{5,12}$/;
+const LANGUAGE = /^[a-z]{2}$/;
 /** Wikidata properties; `kind` says whether a hit marks the title as a movie or a series. */
 const PROPS = [
   { prop: 'P9586', column: 'apple_movie', valid: APPLE, kind: 'movie' },
@@ -51,6 +55,8 @@ const PROPS = [
   { prop: 'P5032', column: 'filmweb', valid: NUMERIC },
   { prop: 'P4947', column: 'tmdb_movie', valid: NUMERIC, kind: 'movie' },
   { prop: 'P4983', column: 'tmdb_tv', valid: NUMERIC, kind: 'series' },
+  // The value is a language item; its ISO 639-1 code (P218) is the cell. Languages without one are skipped.
+  { prop: 'P364', column: 'original_language', valid: LANGUAGE, languageItem: true },
 ];
 /** The Wikidata-Fetcher CSVs contribute to these columns; if they fail, all of them are carried over. */
 const FETCHER_COLUMNS = ['tmdb_movie', 'tmdb_tv', 'tvdb', 'tvmaze'];
@@ -86,12 +92,14 @@ function retryAfterMs(res) {
   return Number.isFinite(date) ? Math.max(1000, date - Date.now()) : 60_000;
 }
 
-const query = (prop) =>
-  `PREFIX wdt: <http://www.wikidata.org/prop/direct/> SELECT ?imdb ?v WHERE { ?item wdt:P345 ?imdb ; wdt:${prop} ?v . FILTER(isLiteral(?v)) }`;
+const query = (prop, languageItem) =>
+  languageItem
+    ? `PREFIX wdt: <http://www.wikidata.org/prop/direct/> SELECT ?imdb ?v WHERE { ?item wdt:P345 ?imdb ; wdt:${prop} ?language . ?language wdt:P218 ?v . FILTER(isLiteral(?v)) }`
+    : `PREFIX wdt: <http://www.wikidata.org/prop/direct/> SELECT ?imdb ?v WHERE { ?item wdt:P345 ?imdb ; wdt:${prop} ?v . FILTER(isLiteral(?v)) }`;
 
-async function queryOnce(endpoint, prop) {
+async function queryOnce(endpoint, prop, languageItem) {
   const url = new URL(endpoint);
-  url.search = new URLSearchParams({ format: 'json', query: query(prop) }).toString();
+  url.search = new URLSearchParams({ format: 'json', query: query(prop, languageItem) }).toString();
   const res = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/sparql-results+json' },
     signal: AbortSignal.timeout(180_000),
@@ -104,7 +112,7 @@ async function queryOnce(endpoint, prop) {
 }
 
 /** One property: endpoints in order; a Retry-After up to 15 min is waited out, retries are bounded. */
-async function fetchProperty(prop) {
+async function fetchProperty(prop, languageItem) {
   let lastError;
   for (const endpoint of ENDPOINTS) {
     for (let tries = 1; tries <= TRIES_PER_ENDPOINT; tries += 1) {
@@ -112,7 +120,7 @@ async function fetchProperty(prop) {
       if (wait > 0) await sleep(wait);
       const t0 = Date.now();
       try {
-        const rows = await queryOnce(endpoint, prop);
+        const rows = await queryOnce(endpoint, prop, languageItem);
         lastQuery = Date.now();
         log(`${prop}: ${rows.length} rows from ${new URL(endpoint).host} in ${Date.now() - t0} ms`);
         return { rows, endpoint };
@@ -222,9 +230,9 @@ async function main() {
   const failed = new Set();
   const endpointsUsed = new Set();
   const rawCounts = {};
-  for (const { prop, column, valid, kind } of PROPS) {
+  for (const { prop, column, valid, kind, languageItem } of PROPS) {
     try {
-      const { rows, endpoint } = await cached(`wd-${prop}`, () => fetchProperty(prop));
+      const { rows, endpoint } = await cached(`wd-${prop}`, () => fetchProperty(prop, languageItem));
       endpointsUsed.add(endpoint);
       for (const [imdb, v] of rows) {
         if (!IMDB.test(imdb) || !valid.test(v)) continue;
@@ -273,15 +281,18 @@ async function main() {
 
   // Assemble rows.
   const ids = new Set();
-  for (const c of COLUMNS) for (const imdb of data[c].keys()) ids.add(imdb);
+  for (const c of COLUMNS) if (!ATTRIBUTE_COLUMNS.has(c)) for (const imdb of data[c].keys()) ids.add(imdb);
   const sorted = [...ids].sort();
-  const counts = Object.fromEntries(COLUMNS.map((c) => [c, data[c].size]));
+  const counts = Object.fromEntries(COLUMNS.map((c) => [c, [...data[c].keys()].filter((imdb) => ids.has(imdb)).length]));
   const typeOf = (imdb) => {
     const k = kinds.get(imdb);
     if (!k) return 'unknown';
     return k.size === 2 ? 'both' : [...k][0];
   };
-  const cell = (c, imdb) => [...(data[c].get(imdb) ?? [])].sort((a, b) => (NUMERIC.test(a) && NUMERIC.test(b) ? a - b : a < b ? -1 : a > b ? 1 : 0)).join(',');
+  const cell = (c, imdb) => {
+    const values = [...(data[c].get(imdb) ?? [])].sort((a, b) => (NUMERIC.test(a) && NUMERIC.test(b) ? a - b : a < b ? -1 : a > b ? 1 : 0));
+    return (ATTRIBUTE_COLUMNS.has(c) ? values.slice(0, 1) : values).join(',');
+  };
   const lines = [HEADER.join('\t')];
   for (const imdb of sorted) lines.push([imdb, typeOf(imdb), ...COLUMNS.map((c) => cell(c, imdb))].join('\t'));
   const tsv = `${lines.join('\n')}\n`;
@@ -312,7 +323,7 @@ async function main() {
     carried_over_columns: carried,
     sources: {
       wikidata: [...endpointsUsed].sort(),
-      wikidata_properties: Object.fromEntries(PROPS.map((p) => [p.column, p.prop])),
+      wikidata_properties: Object.fromEntries(PROPS.map((p) => [p.column, p.languageItem ? `${p.prop}+P218` : p.prop])),
       wikidata_fetcher: fetcherOk ? FETCHER_BASE : null,
     },
     rows: sorted.length,
