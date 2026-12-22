@@ -33,7 +33,7 @@ const COLUMNS = [
   'apple_movie', 'apple_show', 'allocine', 'allocine_series', 'mubi', 'itunes', 'comingsoon',
   'comingsoon_series', 'filmweb', 'tmdb_movie', 'tmdb_tv', 'tvdb', 'tvmaze', 'original_language',
 ];
-/** Attributes of a title, not ids: they never create a row of their own and hold one value at most (the first, sorted). */
+/** Attributes of a title, not ids: they never create a row of their own (a title with only an attribute is left out). */
 const ATTRIBUTE_COLUMNS = new Set(['original_language']);
 const HEADER = ['imdb', 'type', ...COLUMNS];
 const NUMERIC = /^\d+$/;
@@ -289,10 +289,7 @@ async function main() {
     if (!k) return 'unknown';
     return k.size === 2 ? 'both' : [...k][0];
   };
-  const cell = (c, imdb) => {
-    const values = [...(data[c].get(imdb) ?? [])].sort((a, b) => (NUMERIC.test(a) && NUMERIC.test(b) ? a - b : a < b ? -1 : a > b ? 1 : 0));
-    return (ATTRIBUTE_COLUMNS.has(c) ? values.slice(0, 1) : values).join(',');
-  };
+  const cell = (c, imdb) => [...(data[c].get(imdb) ?? [])].sort((a, b) => (NUMERIC.test(a) && NUMERIC.test(b) ? a - b : a < b ? -1 : a > b ? 1 : 0)).join(',');
   const lines = [HEADER.join('\t')];
   for (const imdb of sorted) lines.push([imdb, typeOf(imdb), ...COLUMNS.map((c) => cell(c, imdb))].join('\t'));
   const tsv = `${lines.join('\n')}\n`;

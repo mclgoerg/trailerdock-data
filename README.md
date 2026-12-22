@@ -34,7 +34,7 @@ means no id. A cell can hold several ids separated by `,` (Wikidata may list mor
 | `tmdb_movie`, `tmdb_tv` | TMDB movie / tv id (P4947 / P4983, plus the Wikidata-Fetcher CSVs) |
 | `tvdb` | TVDB id (Wikidata-Fetcher CSVs) |
 | `tvmaze` | TVmaze id (Wikidata-Fetcher CSVs) |
-| `original_language` | Original language of the work as an ISO 639-1 code (P364 -> the language item's P218). One value; with several, the first in alphabetical order. Not an id: it never adds a row of its own, and languages without a 639-1 code are left empty. Added without a schema change (readers find columns by name) |
+| `original_language` | Original language of the work as an ISO 639-1 code (P364 -> the language item's P218). Several codes (a bilingual work) are separated by `,` in alphabetical order, not by importance. Not an id: it never adds a row of its own, and languages without a 639-1 code are left empty. Added without a schema change (readers find columns by name) |
 
 Only best-rank Wikidata values are used and every id is checked against a pattern. Older readers ignore columns they do not know.
 
